@@ -15,6 +15,7 @@ argument_specs:
               incus_image_imports:
                 - alias: chr/7.22
                   source: https://download.mikrotik.com/routeros/7.22/chr-7.22.img.zip
+                  compression: zip
                   properties:
                     os: RouterOS
                     release: "7.22"
@@ -42,6 +43,13 @@ argument_specs:
           source:
             description: Local image file path or download URL.
             type: str
+          compression:
+            description: Source file compression.
+            type: str
+            choices:
+              - zip
+              - xz
+              - none
           architecture:
             description: Image architecture identifier.
             type: str

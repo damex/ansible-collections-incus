@@ -5,6 +5,7 @@
     incus_image_imports_image_import_alias: "{{ incus_image_imports_image_import.alias }}"
     incus_image_imports_image_import_aliases: "{{ incus_image_imports_image_import.aliases | default(omit) }}"
     incus_image_imports_image_import_source: "{{ incus_image_imports_image_import.source | default(omit) }}"
+    incus_image_imports_image_import_compression: "{{ incus_image_imports_image_import.compression | default(omit) }}"
     incus_image_imports_image_import_architecture: "{{ incus_image_imports_image_import.architecture | default(incus_image_imports_architecture) | default(omit) }}"
     incus_image_imports_image_import_properties: "{{ incus_image_imports_image_import.properties | default(omit) }}"
     incus_image_imports_image_import_checksum: "{{ incus_image_imports_image_import.checksum | default(omit) }}"

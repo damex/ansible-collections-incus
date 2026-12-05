@@ -23,7 +23,7 @@ from ansible_collections.damex.incus.plugins.modules.incus_image_import import (
     _incus_image_import_download_source,
     _incus_image_import_extract_xz,
     _incus_image_import_extract_zip,
-    _incus_image_import_is_xz,
+    _incus_image_import_prepare,
     _incus_image_import_verify_checksum,
     main,
 )
@@ -38,10 +38,9 @@ from ansible_collections.damex.incus.tests.unit.conftest import (
 )
 
 __all__ = [
-    'test_is_xz_true',
-    'test_is_xz_false',
     'test_extract_xz',
     'test_extract_xz_invalid',
+    'test_extract_xz_rejects_raw_image',
     'test_download_source_local_file',
     'test_download_source_missing_local_file',
     'test_download_source_url',
@@ -54,6 +53,7 @@ __all__ = [
     'test_build_metadata_with_properties',
     'test_build_metadata_without_properties',
     'test_build_tarball_contents',
+    'test_prepare_unpacks_by_compression',
     'test_create_aliases_single',
     'test_create_aliases_multiple',
     'test_present_alias_exists_no_change',
@@ -71,22 +71,6 @@ __all__ = [
 ]
 
 MODULE = 'ansible_collections.damex.incus.plugins.modules.incus_image_import'
-
-
-def test_is_xz_true() -> None:
-    """Detect xz compressed file."""
-    with tempfile.NamedTemporaryFile(suffix='.xz') as tmp:
-        tmp.write(lzma.compress(b'test data'))
-        tmp.flush()
-        assert _incus_image_import_is_xz(tmp.name) is True
-
-
-def test_is_xz_false() -> None:
-    """Reject non-xz file."""
-    with tempfile.NamedTemporaryFile(suffix='.qcow2') as tmp:
-        tmp.write(b'not compressed')
-        tmp.flush()
-        assert _incus_image_import_is_xz(tmp.name) is False
 
 
 def test_extract_xz() -> None:
@@ -112,6 +96,19 @@ def test_extract_xz_invalid() -> None:
         module.fail_json.side_effect = SystemExit(1)
         with pytest.raises(SystemExit):
             _incus_image_import_extract_xz(module, bad_path, tmp_dir)
+        module.fail_json.assert_called_once()
+
+
+def test_extract_xz_rejects_raw_image() -> None:
+    """Fail on raw image starting with zero bytes."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        raw_path = os.path.join(tmp_dir, 'raw.img')
+        with open(raw_path, 'wb') as fh:
+            fh.write(bytes(4096))
+        module = MagicMock()
+        module.fail_json.side_effect = SystemExit(1)
+        with pytest.raises(SystemExit):
+            _incus_image_import_extract_xz(module, raw_path, tmp_dir)
         module.fail_json.assert_called_once()
 
 
@@ -310,6 +307,7 @@ def _mock_module(state: str = 'present', check_mode: bool = False,
     module.params['state'] = state
     module.params['project'] = 'default'
     module.params['source'] = source
+    module.params['compression'] = 'none'
     module.params['checksum'] = None
     module.params['checksum_algorithm'] = 'sha256'
     module.params['architecture'] = 'x86_64'
@@ -323,6 +321,44 @@ def _mock_module(state: str = 'present', check_mode: bool = False,
     module.params['timeout'] = 300
     module.check_mode = check_mode
     return module
+
+
+@pytest.mark.parametrize(
+    ('compression', 'zip_calls', 'xz_calls'),
+    [
+        ('zip', 1, 0),
+        ('xz', 0, 1),
+        ('none', 0, 0),
+    ],
+)
+@patch(f'{MODULE}._incus_image_import_build_tarball', return_value='/tmp/work/image.tar.gz')
+@patch(f'{MODULE}._incus_image_import_detect_format', return_value='qcow2')
+@patch(f'{MODULE}._incus_image_import_extract_xz', return_value='/tmp/work/image.qcow2')
+@patch(f'{MODULE}._incus_image_import_extract_zip', return_value='/tmp/work/image.qcow2')
+@patch(f'{MODULE}._incus_image_import_download_source', return_value='/tmp/work/image.qcow2')
+def test_prepare_unpacks_by_compression(
+    _mock_download_source: MagicMock,
+    mock_extract_zip: MagicMock,
+    mock_extract_xz: MagicMock,
+    _mock_detect_format: MagicMock,
+    _mock_build_tarball: MagicMock,
+    compression: str,
+    zip_calls: int,
+    xz_calls: int,
+) -> None:
+    """Unpack source only by configured compression."""
+    module = _mock_module()
+    module.params['compression'] = compression
+    module.get_bin_path.return_value = '/usr/bin/qemu-img'
+    _incus_image_import_prepare(
+        module,
+        '/tmp/work/image.qcow2',
+        'x86_64',
+        None,
+        '/tmp/work',
+    )
+    assert mock_extract_zip.call_count == zip_calls
+    assert mock_extract_xz.call_count == xz_calls
 
 
 def test_present_alias_exists_no_change() -> None:

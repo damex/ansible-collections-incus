@@ -18,7 +18,7 @@ description:
   - Import and delete Incus images from local files or URLs.
   - Supports raw and qcow2 disk images for virtual machines.
   - Raw images are automatically converted to qcow2 using C(qemu-img).
-  - ZIP and xz archives are automatically extracted.
+  - Source is unpacked according to O(compression).
   - Images are project-scoped resources identified by alias.
   - Requires C(qemu-img) on the target host for format detection and conversion.
 extends_documentation_fragment:
@@ -41,9 +41,14 @@ options:
     description:
       - Path to a local image file or URL to download from.
       - Supports raw and qcow2 disk images.
-      - ZIP and xz archives are automatically extracted.
       - Required when O(state=present) and the image does not yet exist or O(force=true).
     type: str
+  compression:
+    description:
+      - Source file compression.
+    type: str
+    choices: [zip, xz, none]
+    default: none
   architecture:
     description:
       - Image architecture identifier.
@@ -119,6 +124,7 @@ EXAMPLES = r"""
   damex.incus.incus_image_import:
     alias: chr/7.22
     source: https://download.mikrotik.com/routeros/7.22/chr-7.22.img.zip
+    compression: zip
     architecture: x86_64
     properties:
       os: RouterOS
@@ -129,6 +135,7 @@ EXAMPLES = r"""
   damex.incus.incus_image_import:
     alias: chr/7.22
     source: https://download.mikrotik.com/routeros/7.22/chr-7.22.img.zip
+    compression: zip
     checksum: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
     checksum_algorithm: sha256
     properties:
@@ -151,6 +158,7 @@ EXAMPLES = r"""
     aliases:
       - chr/7.22
     source: https://download.mikrotik.com/routeros/7.22/chr-7.22.img.zip
+    compression: zip
     properties:
       os: RouterOS
       release: "7.22"
@@ -160,6 +168,7 @@ EXAMPLES = r"""
   damex.incus.incus_image_import:
     alias: chr/7.22
     source: https://download.mikrotik.com/routeros/7.22/chr-7.22.img.zip
+    compression: zip
     force: true
     properties:
       os: RouterOS
@@ -307,21 +316,6 @@ def _incus_image_import_extract_zip(
         return file_path
 
 
-def _incus_image_import_is_xz(file_path: str) -> bool:
-    """
-    Detect xz compressed file.
-
-    >>> _incus_image_import_is_xz('/tmp/image.img.xz')
-    True
-    """
-    try:
-        with lzma.open(file_path, 'rb') as file_handle:
-            file_handle.read(1)
-        return True
-    except lzma.LZMAError:
-        return False
-
-
 def _incus_image_import_extract_xz(module: Any, file_path: str, temp_directory: str) -> str:
     """
     Decompress xz compressed file.
@@ -331,10 +325,10 @@ def _incus_image_import_extract_xz(module: Any, file_path: str, temp_directory: 
     """
     output_path = os.path.join(temp_directory, os.path.basename(file_path).removesuffix('.xz'))
     try:
-        with lzma.open(file_path, 'rb') as xz_file:
+        with lzma.open(file_path, 'rb', format=lzma.FORMAT_XZ) as xz_file:
             with open(output_path, 'wb') as out_file:
                 shutil.copyfileobj(xz_file, out_file)
-    except lzma.LZMAError as exception:
+    except (lzma.LZMAError, EOFError) as exception:
         module.fail_json(msg=f"Failed decompressing xz archive: {exception}")
     return output_path
 
@@ -487,18 +481,19 @@ def _incus_image_import_prepare(
             expected_checksum,
             module.params['checksum_algorithm'],
         )
-    if zipfile.is_zipfile(file_path):
-        file_path = _incus_image_import_extract_zip(
-            module,
-            file_path,
-            temp_directory,
-        )
-    if _incus_image_import_is_xz(file_path):
-        file_path = _incus_image_import_extract_xz(
-            module,
-            file_path,
-            temp_directory,
-        )
+    match module.params['compression']:
+        case 'zip':
+            file_path = _incus_image_import_extract_zip(
+                module,
+                file_path,
+                temp_directory,
+            )
+        case 'xz':
+            file_path = _incus_image_import_extract_xz(
+                module,
+                file_path,
+                temp_directory,
+            )
     image_format = _incus_image_import_detect_format(
         module,
         qemu_img_path,
@@ -663,6 +658,15 @@ def main() -> None:
         },
         'project': {'type': 'str', 'default': 'default'},
         'source': {'type': 'str'},
+        'compression': {
+            'type': 'str',
+            'default': 'none',
+            'choices': [
+                'zip',
+                'xz',
+                'none',
+            ],
+        },
         'checksum': {'type': 'str'},
         'checksum_algorithm': {
             'type': 'str',

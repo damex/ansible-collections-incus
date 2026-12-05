@@ -4,6 +4,7 @@
     alias: "{{ incus_image_imports_image_import_alias }}"
     aliases: "{{ incus_image_imports_image_import_aliases }}"
     source: "{{ incus_image_imports_image_import_source }}"
+    compression: "{{ incus_image_imports_image_import_compression }}"
     architecture: "{{ incus_image_imports_image_import_architecture }}"
     properties: "{{ incus_image_imports_image_import_properties }}"
     checksum: "{{ incus_image_imports_image_import_checksum }}"
